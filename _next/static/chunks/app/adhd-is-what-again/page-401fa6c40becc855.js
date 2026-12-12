@@ -434,3 +434,142 @@
     boot();
   }
 })();
+
+/* ============================================================
+   Pink black hole cursor: a small, fun touch.
+   - 9px black core, tilted pink accretion disk (~28px wide),
+     faint glow, tiny sparkles spiralling in as you move.
+   - Grows a little over links/buttons, pulses on click.
+   - Fine pointers only: touch devices and reduced-motion
+     visitors keep their normal cursor. Text fields keep
+     the text cursor. Idempotent via __xaCursor.
+   ============================================================ */
+(function () {
+  if (window.__xaCursor) return;
+  window.__xaCursor = 1;
+  if (!window.matchMedia) return;
+  if (!matchMedia("(pointer: fine)").matches) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  var CSS = [
+    "html.xa-bh-on,html.xa-bh-on *{cursor:none !important}",
+    "html.xa-bh-on input,html.xa-bh-on textarea,html.xa-bh-on [contenteditable]{cursor:text !important}",
+    "#xa-bh{position:fixed;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;",
+    "pointer-events:none;z-index:99999;opacity:0;transition:opacity .25s ease;will-change:transform}",
+    "#xa-bh.xa-bh-show{opacity:1}",
+    "#xa-bh .xa-bh-glow{position:absolute;inset:0;border-radius:50%;",
+    "background:radial-gradient(circle,rgba(236,72,153,.28) 0%,rgba(236,72,153,.10) 45%,transparent 70%)}",
+    "#xa-bh .xa-bh-tilt{position:absolute;inset:1px;transform:rotate(-18deg) scaleY(.42);",
+    "transition:transform .18s ease}",
+    "#xa-bh.xa-bh-hot .xa-bh-tilt{transform:rotate(-18deg) scaleY(.42) scale(1.35)}",
+    "#xa-bh .xa-bh-disk{position:absolute;inset:0;border-radius:50%;",
+    "background:conic-gradient(from 0deg,transparent 0deg,#ff69b4 70deg,#fbcfe8 130deg,transparent 190deg,#ec4899 260deg,#f0abfc 320deg,transparent 360deg);",
+    "-webkit-mask:radial-gradient(circle,transparent 52%,#000 58%,#000 80%,transparent 88%);",
+    "mask:radial-gradient(circle,transparent 52%,#000 58%,#000 80%,transparent 88%);",
+    "animation:xa-bh-spin 2.4s linear infinite;filter:drop-shadow(0 0 3px rgba(255,105,180,.8))}",
+    "#xa-bh.xa-bh-hot .xa-bh-disk{animation-duration:1.1s;filter:drop-shadow(0 0 6px rgba(255,105,180,1)) brightness(1.25)}",
+    "@keyframes xa-bh-spin{to{transform:rotate(360deg)}}",
+    "#xa-bh .xa-bh-core{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;",
+    "border-radius:50%;background:#000;transition:transform .15s ease;",
+    "box-shadow:0 0 0 1.5px rgba(255,105,180,.95),0 0 10px 3px rgba(236,72,153,.55)}",
+    "#xa-bh.xa-bh-down .xa-bh-core{transform:scale(.65)}",
+    "#xa-bh.xa-bh-down .xa-bh-tilt{transform:rotate(-18deg) scaleY(.42) scale(.8)}",
+    ".xa-bh-spark{position:fixed;left:0;top:0;width:2.5px;height:2.5px;border-radius:50%;",
+    "pointer-events:none;z-index:99998;background:#f9a8d4;box-shadow:0 0 4px 1px rgba(255,105,180,.8);will-change:transform,opacity}"
+  ].join("\n");
+
+  var el = null, tx = -100, ty = -100, x = -100, y = -100;
+  var shown = false, lastSpark = 0, sparks = [];
+
+  function ensure() {
+    if (!document.body || !document.head) return false;
+    if (!document.getElementById("xa-bh-css")) {
+      var st = document.createElement("style");
+      st.id = "xa-bh-css";
+      st.textContent = CSS;
+      document.head.appendChild(st);
+    }
+    if (!document.getElementById("xa-bh")) {
+      el = document.createElement("div");
+      el.id = "xa-bh";
+      el.setAttribute("aria-hidden", "true");
+      el.innerHTML = '<div class="xa-bh-glow"></div>' +
+        '<div class="xa-bh-tilt"><div class="xa-bh-disk"></div></div>' +
+        '<div class="xa-bh-core"></div>';
+      document.body.appendChild(el);
+    } else {
+      el = document.getElementById("xa-bh");
+    }
+    return true;
+  }
+
+  function spawnSpark(now) {
+    if (sparks.length > 22 || now - lastSpark < 80) return;
+    lastSpark = now;
+    var a = Math.random() * Math.PI * 2;
+    var r = 15 + Math.random() * 9;
+    var s = document.createElement("div");
+    s.className = "xa-bh-spark";
+    if (Math.random() < 0.3) s.style.background = "#fff";
+    document.body.appendChild(s);
+    sparks.push({ el: s, a: a, r: r, born: now });
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (!el || !document.body.contains(el)) { ensure(); if (!el) return; }
+    x += (tx - x) * 0.6;
+    y += (ty - y) * 0.6;
+    el.style.transform = "translate3d(" + x + "px," + y + "px,0)";
+    for (var i = sparks.length - 1; i >= 0; i--) {
+      var p = sparks[i];
+      p.a += 0.16;
+      p.r -= 0.55;
+      if (p.r <= 4 || now - p.born > 900) {
+        p.el.remove();
+        sparks.splice(i, 1);
+        continue;
+      }
+      var sx = x + Math.cos(p.a) * p.r;
+      var sy = y + Math.sin(p.a) * p.r * 0.55;
+      p.el.style.transform = "translate3d(" + sx + "px," + sy + "px,0)";
+      p.el.style.opacity = Math.min(1, p.r / 12).toFixed(2);
+    }
+  }
+
+  document.addEventListener("mousemove", function (e) {
+    tx = e.clientX; ty = e.clientY;
+    if (!shown) { x = tx; y = ty; shown = true; }
+    if (!ensure()) return;
+    var t = e.target;
+    var textField = t && t.closest && t.closest("input,textarea,[contenteditable]");
+    el.classList.toggle("xa-bh-show", !textField);
+    document.documentElement.classList.add("xa-bh-on");
+    var hot = t && t.closest && t.closest("a,button,[role='button'],summary,label,select");
+    el.classList.toggle("xa-bh-hot", !!hot && !textField);
+    spawnSpark(performance.now());
+  }, { passive: true });
+
+  document.addEventListener("mousedown", function () {
+    if (el) el.classList.add("xa-bh-down");
+  });
+  document.addEventListener("mouseup", function () {
+    if (el) el.classList.remove("xa-bh-down");
+  });
+  document.addEventListener("mouseleave", function () {
+    if (el) el.classList.remove("xa-bh-show");
+    shown = false;
+  });
+
+  /* React hydration can wipe body children it did not render;
+     re-add the cursor if that happens (same pattern as galaxy). */
+  function watch() {
+    if (!document.body) { setTimeout(watch, 50); return; }
+    ensure();
+    new MutationObserver(function () {
+      if (!document.getElementById("xa-bh")) ensure();
+    }).observe(document.body, { childList: true });
+  }
+  watch();
+  requestAnimationFrame(frame);
+})();
